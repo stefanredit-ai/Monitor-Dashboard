@@ -115,11 +115,15 @@ export function WorkroomDrawer({open,onClose,onUnreadChange}:{open:boolean;onClo
 
  useEffect(() => {
   if (!userId || !isConfigured(config)) return;
-  void refresh(true);
-  // Preserve active chat latency; reduce background badge-only polling.
-  // Focus/open changes already restart this effect and refresh immediately.
-  const interval = window.setInterval(() => void refresh(true), open && focused ? 20_000 : focused ? 30_000 : 60_000);
-  return () => { window.clearInterval(interval); request.current?.abort(); request.current = null; };
+  if (focused) void refresh(true);
+  // Focus restores fresh data immediately; inactive windows do not poll.
+  const interval = focused
+   ? window.setInterval(() => void refresh(true), open ? 20_000 : 2 * 60_000)
+   : null;
+  return () => {
+   if (interval !== null) window.clearInterval(interval);
+   request.current?.abort(); request.current = null;
+  };
  }, [config, userId, refresh, open, focused]);
 
  useEffect(()=>{if(!isConfigured(config)||!session||profile?.id===session.userId)return;getWorkroomProfile(config,session).then(({profile:next,session:active})=>{setProfile(next);setProfileName(next.displayName);setEditingName(!next.nameConfirmed);setSession(active);saveWorkroomSession(active)}).catch(()=>undefined)},[config,session,profile?.id]);
