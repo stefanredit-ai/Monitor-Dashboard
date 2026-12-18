@@ -43,13 +43,30 @@ async function worker(){
  return results;
 }
 
+// Shared across status requests in this isolate; never cache run or usage data.
+let sourcesCache: { rows: any[]; expiresAt: number } | null = null;
+let sourcesPending: Promise<any[]> | null = null;
+async function statusSources(): Promise<any[]> {
+ if (sourcesCache && Date.now() < sourcesCache.expiresAt) return sourcesCache.rows;
+ if (sourcesPending) return sourcesPending;
+ const pending = readPages(db.from('l_news_sources').select('country,baseline,coverage').eq('enabled',true).order('domain'));
+ sourcesPending = pending;
+ try {
+  const rows = await pending;
+  sourcesCache = { rows, expiresAt: Date.now() + 60_000 };
+  return rows;
+ } finally {
+  if (sourcesPending === pending) sourcesPending = null;
+ }
+}
+
 async function status(assistant:number,terminalId?:string){
  const now=new Date().toISOString();
  const [settings,runs,providers,sources,usageResult]=await Promise.all([
   db.from(assistant===3?'l_news_newsdata_settings':assistant===2?'l_news_assistant2_settings':'l_news_settings').select('*').single(),
   db.from('l_news_runs').select('id,number,assistant_id,assistant_number,status,from_at,to_at,settings,counters,warnings,revision,created_at,completed_at').eq('assistant_id',assistant).order('created_at',{ascending:false}).limit(5),
   db.from('l_news_provider_state').select('*'),
-  readPages(db.from('l_news_sources').select('country,baseline,coverage').eq('enabled',true).order('domain')),
+  statusSources(),
   db.rpc('l_news_status_usage',{p_now:now})
  ]);
  const {newscatcher_usage,diagnostic_usage,newsdata_usage}=must(usageResult);
