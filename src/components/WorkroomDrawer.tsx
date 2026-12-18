@@ -21,6 +21,7 @@ export function WorkroomDrawer({open,onClose,onUnreadChange}:{open:boolean;onClo
  const contactsRefreshedAt = useRef(0);
  const userId = session?.userId;
  const contact = contacts.find((item) => item.id === peer);
+ useEffect(() => { contactsRefreshedAt.current = 0; }, [config, userId]);
 
  useEffect(() => {
   let cancelled = false;
