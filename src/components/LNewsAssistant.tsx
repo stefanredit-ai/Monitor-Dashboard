@@ -101,15 +101,23 @@ function AssistantPanel({
     // The manual "Получить карточки" action remains available.
   }, [call, terminalId]);
 
+  const hasActiveRun = Boolean(data?.runs.some(active));
   useEffect(() => {
     let stopped = false;
     const poll = () => {
+      if (document.hidden) return;
       void refresh().catch(reason => { if (!stopped) setError(String(reason)); });
     };
-    poll();
-    const timer = setInterval(poll, 20000);
-    return () => { stopped = true; clearInterval(timer); };
-  }, [refresh]);
+    if (!data) poll();
+    const timer = window.setInterval(poll, hasActiveRun ? 30_000 : 2 * 60_000);
+    const onVisible = () => { if (!document.hidden) poll(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [refresh, hasActiveRun]);
 
   async function act(action: string, extra: Record<string, unknown> = {}) {
     setBusy(true);
