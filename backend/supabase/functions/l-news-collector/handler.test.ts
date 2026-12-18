@@ -6,7 +6,7 @@ const admin = { id: 'admin', is_admin: true, status: 'active' };
 const operator = { id: 'operator', is_admin: false, status: 'active' };
 const disabled = { id: 'disabled', is_admin: true, status: 'disabled' };
 
-function fixture(hasMonitorAccess = true, monitorEnabled = true, catalog: Record<string,unknown>[] = [], usage: Record<string,unknown>[] = [], runs?: Record<string,unknown>[]) {
+function fixture(hasMonitorAccess = true, monitorEnabled = true, catalog: Record<string,unknown>[] = [], usage: Record<string,unknown>[] = [], runs?: Record<string,unknown>[], metrics?: { sourceReads: number }) {
   const tables: Record<string, Record<string, unknown>[]> = {
     monitor_profiles: [admin, operator, disabled],
     monitor_access: [{ monitor_key: 'lukashenko', enabled: monitorEnabled }],
@@ -47,7 +47,7 @@ function fixture(hasMonitorAccess = true, monitorEnabled = true, catalog: Record
         gte() { return this; },
         in(name: string, values: unknown[]) { rows = rows.filter(row => values.includes(row[name])); return this; },
         limit(count: number) { return Promise.resolve({ data: rows.slice(0, count) }); },
-        range(from: number, to: number) { return Promise.resolve({ data: rows.slice(from, to + 1) }); },
+        range(from: number, to: number) { if(table==='l_news_sources'&&metrics)metrics.sourceReads++; return Promise.resolve({ data: rows.slice(from, to + 1) }); },
         maybeSingle() { return Promise.resolve({ data: rows[0] ?? null }); },
         single() { return this.maybeSingle(); },
         then(resolve: (result: { data: typeof rows }) => void) { if(patch)for(const row of rows)Object.assign(row,patch);resolve({ data: rows }); },
@@ -170,6 +170,23 @@ Deno.test('status and package return catalog rows beyond 1,000 and allow a new c
   equal(bundle.source_metrics.at(-1).source_region, 'Кыргызстан');
   equal((await handle(post('start','admin',{ countries: ['KG','EG','KG'] }))).status, 200);
   equal((await handle(post('start','admin',{ countries: ['Kyrgyzstan'] }))).status, 400);
+});
+
+Deno.test('status reuses the catalog briefly while runs and usage remain current', async () => {
+ const metrics = { sourceReads: 0 };
+ const runs: Record<string,unknown>[] = [{ id:runId, assistant_id:2, status:'running', number:1, counters:{}, warnings:[] }];
+ const usage: Record<string,unknown>[] = [];
+ const handle = fixture(true,true,[{domain:'example.com',enabled:true,country:'US',coverage:{}}],usage,runs,metrics);
+ const first = await (await handle(post('status','admin',{assistant_id:2}))).json();
+ equal(first.sources.length,1);
+ equal(first.runs[0].status,'running');
+ runs[0].status='completed';
+ usage.push({provider:'newscatcher',endpoint:'articles',credits:4,created_at:new Date().toISOString()});
+ const second = await (await handle(post('status','admin',{assistant_id:2}))).json();
+ equal(second.sources.length,1);
+ equal(second.runs[0].status,'completed');
+ equal(second.newscatcher_usage.assistant,4);
+ equal(metrics.sourceReads,1);
 });
 
 Deno.test('five runs per assistant, independent settings, and old bundles default to helper 1', async () => {
