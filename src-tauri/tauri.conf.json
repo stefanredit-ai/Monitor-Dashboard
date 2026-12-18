@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Monitor",
+        "title": "Monitor 0.9.68",
         "width": 1380,
         "height": 860,
         "minWidth": 980,
