@@ -322,7 +322,7 @@ export default function App() {
     if (!access.session.accessToken) return;
     let stopped = false;
     const timer = window.setInterval(async () => {
-      if (syncBusyRef.current) return;
+      if (document.hidden || syncBusyRef.current) return;
       syncBusyRef.current = true;
       try {
         const config = loadWorkroomConfig();
@@ -338,7 +338,7 @@ export default function App() {
         }
       } catch (reason) { if (!stopped) setSyncWarning(`Помощник: ${String(reason)}`); }
       finally { syncBusyRef.current = false; }
-    }, 5 * 60_000);
+    }, 15 * 60_000);
     return () => { stopped = true; window.clearInterval(timer); };
   }, [access.session.accessToken, refreshCore, refreshDashboard]);
 
@@ -358,7 +358,7 @@ export default function App() {
     // callbacks instead of restarting every monitor's interval from zero.
     const lastChecked = syncLastChecked.current;
     const poll = async () => {
-      if (stopped || ticking || syncBusyRef.current) return;
+      if (stopped || document.hidden || ticking || syncBusyRef.current) return;
       ticking = true;
       try {
         for (const key of ["lukashenko", "social_economic", "world_trends"] as MonitorKey[]) {
