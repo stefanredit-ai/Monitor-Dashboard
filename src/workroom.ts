@@ -407,7 +407,7 @@ export async function sendWorkroomPrivateMessage(
 export async function markConversationRead(
   config: WorkroomConfig, session: WorkroomSession, messages: WorkroomMessage[], signal: AbortSignal,
 ) {
-  const newest = messages.find((item) => item.recipientId === session.userId);
+  const newest = messages.find((item) => item.recipientId === session.userId && item.readAt === null);
   if (!newest || !UUID.test(newest.authorId) || !Number.isFinite(Date.parse(newest.createdAt))) return;
   const params = new URLSearchParams({
     room_key: `eq.${config.roomKey}`, author_id: `eq.${newest.authorId}`,
