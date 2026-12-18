@@ -105,13 +105,23 @@ export function ModerationProvider({ children }: { children: ReactNode }) {
   }, [monitorKey]);
 
   useEffect(() => {
+    let lastRefresh = Date.now();
     void refresh(true);
-    const interval = window.setInterval(() => refresh(false), 30_000);
-    const onAuth = () => refresh(true);
+    const refreshWhenVisible = () => {
+      if (document.hidden || Date.now() - lastRefresh < 30_000) return;
+      lastRefresh = Date.now();
+      void refresh(false);
+    };
+    const interval = window.setInterval(refreshWhenVisible, 2 * 60_000);
+    const onAuth = () => { lastRefresh = Date.now(); void refresh(true); };
     window.addEventListener("monitor:workroom-session-changed", onAuth);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    window.addEventListener("focus", refreshWhenVisible);
     return () => {
       window.clearInterval(interval);
       window.removeEventListener("monitor:workroom-session-changed", onAuth);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      window.removeEventListener("focus", refreshWhenVisible);
     };
   }, [refresh]);
 
