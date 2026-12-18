@@ -107,8 +107,20 @@ export function MonitorAccessProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!session) return;
-    const timer = window.setInterval(() => { void refreshAccess(); }, 30_000);
-    return () => window.clearInterval(timer);
+    let lastRefresh = Date.now();
+    const refreshWhenVisible = () => {
+      if (document.hidden || Date.now() - lastRefresh < 60_000) return;
+      lastRefresh = Date.now();
+      void refreshAccess();
+    };
+    const timer = window.setInterval(refreshWhenVisible, 5 * 60_000);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    window.addEventListener("focus", refreshWhenVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      window.removeEventListener("focus", refreshWhenVisible);
+    };
   }, [session?.userId]);
   useEffect(() => {
     const onSessionChanged = () => {
