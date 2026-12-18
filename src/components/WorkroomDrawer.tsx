@@ -18,6 +18,7 @@ export function WorkroomDrawer({open,onClose,onUnreadChange}:{open:boolean;onClo
  const [privateError, setPrivateError] = useState("");
  const [focused, setFocused] = useState(() => document.hasFocus() && !document.hidden);
  const request = useRef<AbortController | null>(null);
+ const contactsRefreshedAt = useRef(0);
  const userId = session?.userId;
  const contact = contacts.find((item) => item.id === peer);
 
@@ -72,11 +73,16 @@ export function WorkroomDrawer({open,onClose,onUnreadChange}:{open:boolean;onClo
       markWorkroomRead(config, userId, result.messages[0].createdAt);
      }
     }
-    try {
-     const next = await listWorkroomContacts(config, activeSession, signal);
-     if (!signal.aborted) { setContacts(next); setPrivateError(""); }
-    } catch (reason) {
-     if (!signal.aborted) setPrivateError(String(reason));
+    if (!silent || Date.now() - contactsRefreshedAt.current >= 2 * 60_000) {
+     try {
+      const next = await listWorkroomContacts(config, activeSession, signal);
+      if (!signal.aborted) {
+       contactsRefreshedAt.current = Date.now();
+       setContacts(next); setPrivateError("");
+      }
+     } catch (reason) {
+      if (!signal.aborted) setPrivateError(String(reason));
+     }
     }
    }
    const counts = await listWorkroomUnread(config, activeSession, signal);
