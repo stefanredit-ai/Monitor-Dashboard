@@ -1,3 +1,4 @@
+import { BankDrafts } from "./BankDrafts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getVersion } from "@tauri-apps/api/app";
@@ -534,6 +535,7 @@ export default function App() {
           }}>{locale === "be" ? "Падзея" : "Событие"}</button>}
           {networksAllowed && <button className={networksOpen ? "active" : ""} onClick={() => { setEventOpen(false); setNetworksOpen(true); setWReviewOpen(false); setTranscriptionOpen(false); setWReviewDenied(false); setWorkroomOpen(false); }} title={locale === "be" ? "Сацыяльныя сеткі: TikTok і Threads" : "Социальные сети: TikTok и Threads"}>{locale === "be" ? "Сеткі" : "Сети"}</button>}
         </div>
+        {access.profile.isAdmin && access.session && <BankDrafts key={access.session.userId} token={access.session.accessToken} />}
         <button className="account-button" onClick={access.logout} title={locale === "be" ? "Выйсці" : "Выйти"}><span>{access.profile.displayName}</span><small>{access.profile.isAdmin ? (locale === "be" ? "адміністратар" : "администратор") : (locale === "be" ? "аператар" : "оператор")}</small></button>
       </div>
     </header>
