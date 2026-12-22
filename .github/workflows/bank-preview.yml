@@ -1,7 +1,7 @@
-name: Monitor 0.9.71 private installer
+name: Monitor 0.9.72 private installer
 on:
   push:
-    branches: [integration/bank-preview-0971]
+    branches: [integration/bank-module-0972]
     paths: ['.github/workflows/bank-preview.yml','src/BankDrafts.tsx']
 permissions:
   contents: read
@@ -81,21 +81,21 @@ jobs:
           MONITOR_UPDATER_PUBLIC_KEY: 'dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFEMUNBREJENEE5QzFEQ0QKUldUTkhaeEt2YTBjSFNUZzR0T0JRcy9tRnl5SlZiME8zTm14V3F4UElWa1RxSnVnazRHUFlFQU4K' # public verification key from release/signed-0970, run 50291835739
         run: |
           $cfg = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
-          if ($cfg.identifier -ne 'by.monitor.dashboard' -or $cfg.productName -ne 'Monitor' -or $cfg.version -ne '0.9.71') { throw 'Unexpected application identity' }
+          if ($cfg.identifier -ne 'by.monitor.dashboard' -or $cfg.productName -ne 'Monitor' -or $cfg.version -ne '0.9.72') { throw 'Unexpected application identity' }
           ./scripts/configure-signed-updater.ps1
       - name: Build manual installer only
         shell: pwsh
         run: |
           npm run tauri build -- --bundles nsis
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $files = @(Get-ChildItem src-tauri/target/release/bundle/nsis/Monitor_0.9.71_x64-setup.exe)
+          $files = @(Get-ChildItem src-tauri/target/release/bundle/nsis/Monitor_0.9.72_x64-setup.exe)
           if ($files.Count -ne 1) { throw 'Missing installer' }
           New-Item -Type Directory -Path admin
           Copy-Item $files[0].FullName admin/
           (Get-FileHash admin/*.exe -Algorithm SHA256).Hash | Tee-Object admin/SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Monitor-0.9.71-x64
+          name: Monitor-0.9.72-x64
           path: admin/
           if-no-files-found: error
           retention-days: 14
