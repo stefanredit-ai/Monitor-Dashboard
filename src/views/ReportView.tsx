@@ -90,10 +90,10 @@ function lintEditorialText(text: string): EditorialLintIssue[] {
   return issues.slice(0, 60);
 }
 
-export function ReportView() {
+export function ReportView({bank=false}:{bank?:boolean}={}) {
   const { locale } = useI18n();
   const report = useReportWorkspace();
-  const reportMonitorKey = desktopApi.activeMonitorKey();
+  const reportMonitorKey = bank ? (locale==="be"?"bank_be":"bank_ru") : desktopApi.activeMonitorKey();
   const isWorldTrends = reportMonitorKey === "world_trends";
   const isLMonitor = reportMonitorKey === "lukashenko" || isWorldTrends;
   const [activeUid, setActiveUid] = useState<string | null>(report.items[0]?.documentUid ?? null);
@@ -122,7 +122,7 @@ export function ReportView() {
   const tx = {
     eyebrow: be ? "РЭДАКТАР АГЛЯДУ" : "РЕДАКТОР ОБЗОРА",
     title: be ? "Рабочая вобласць справаздачы" : "Рабочая область отчёта",
-    subtitle: isLMonitor
+    subtitle: bank ? (be?"Рэдагуйце сюжэты і публікацыі банкаўскага агляду.":"Редактируйте сюжеты и публикации банковского обзора.") : isLMonitor
       ? (be ? "Абярыце матэрыялы патрэбнай глыбіні, праверце зыходны тэкст, адрэдагуйце версію для агляду і выгрузіце DOCX." : "Выберите материалы нужной глубины, проверьте исходный текст, отредактируйте версию для обзора и выгрузите DOCX.")
       : (be ? "Абярыце 5–8 матэрыялаў, праверце паўнату зыходнага тэксту, адрэдагуйце версію для агляду і выгрузіце DOCX." : "Выберите 5–8 материалов, проверьте полноту исходного текста, отредактируйте версию для обзора и выгрузите DOCX."),
     count: be ? "Выбрана" : "Выбрано",
@@ -145,7 +145,7 @@ export function ReportView() {
       : (be ? "Фармат паўтарае дасланыя ўзоры; пасля кожнага матэрыялу выводзіцца поўны URL публікацыі." : "Формат повторяет присланные образцы; после каждого материала выводится полный URL публикации."),
     date: be ? "Дата агляду" : "Дата обзора",
     saved: be ? "DOCX захаваны." : "DOCX сохранён.",
-    tooFew: isLMonitor ? "" : (be ? "Звычайны аб'ём — 5–8 матэрыялаў; экспарт даступны і для меншай колькасці." : "Обычный объём — 5–8 материалов; экспорт доступен и для меньшего количества."),
+    tooFew: bank || isLMonitor ? "" : (be ? "Звычайны аб'ём — 5–8 матэрыялаў; экспарт даступны і для меншай колькасці." : "Обычный объём — 5–8 материалов; экспорт доступен и для меньшего количества."),
     integrity: be ? "Паўната тэкстаў" : "Полнота текстов",
     fullCount: be ? "поўных" : "полных",
     partialCount: be ? "частковых" : "частичных",
@@ -426,7 +426,7 @@ export function ReportView() {
     setError(""); setStatus("");
     const path = await save({
       title: tx.export,
-      defaultPath: isWorldTrends ? `World News Trends_${safeFilenameDate(report.date)}.docx` : isLMonitor
+      defaultPath: bank ? `Bank-BB_${safeFilenameDate(report.date)}.docx` : isWorldTrends ? `World News Trends_${safeFilenameDate(report.date)}.docx` : isLMonitor
         ? `Дополнения в обзор СМИ_${safeFilenameDate(report.date)}.docx`
         : `Обзор_критических_материалов_${safeFilenameDate(report.date)}.docx`,
       filters: [{ name: "Word DOCX", extensions: ["docx"] }],
@@ -493,3 +493,4 @@ export function ReportView() {
     </section>}
   </div>;
 }
+
