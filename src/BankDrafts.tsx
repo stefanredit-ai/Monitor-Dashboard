@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { desktopApi } from "./api";
 import { useReportWorkspace } from "./reportWorkspace";
 import { loadWorkroomConfig } from "./workroom";
@@ -6,68 +6,156 @@ import { loadWorkroomConfig } from "./workroom";
 type Link = { label: string; url: string };
 type Card = { id: string; title: string; source: string; text: string; sections: number[];
   links: Link[]; kind: "story" | "article" | "direction"; topic?: string; published?: string };
-type Draft = { run_id: string; mode: string; items: Card[] };
+type Draft = { run_id: string; mode: string; start: string; end: string; items: Card[] };
 const url = "https://caskauzffgfjxiwiexhf.supabase.co/functions/v1/bank-drafts";
-
-export function BankDrafts({ token }: { token: string }) {
-  const report = useReportWorkspace();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [data, setData] = useState<Draft | null>(null);
-  const [message, setMessage] = useState("");
-  const [section, setSection] = useState(0);
-  const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function load() {
-    dialog.current?.showModal();
-    setData(null); setBusy(true); setMessage("Загрузка…");
-    try {
-      const cfg = loadWorkroomConfig();
-      if (new URL(cfg.url).origin !== "https://kcmmnngcjfmyjzzczvko.supabase.co") throw Error();
-      const response = await fetch(url, { headers: { Authorization: "Bearer " + token, "x-monitor-key": cfg.anonKey },
-        cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25000) });
-      if (!response.ok) {
-        setMessage([401,403].includes(response.status) ? "Проверьте вход и права администратора." : "Ошибка загрузки " + response.status);
-        return;
-      }
-      const { draft } = await response.json();
-      if (draft === null) { setMessage("В Bank-BB ещё нет черновиков."); return; }
-      if (draft.schema !== "bank.draft.v1" || !Array.isArray(draft.items)) throw Error();
-      setData(draft); setMessage("");
-    } catch { setMessage("Не удалось получить выпуск Bank-BB. Проверьте подключение."); }
-    finally { setBusy(false); }
-  }
-  const rows = (data?.items ?? []).filter(c => (!section || c.sections.includes(section)) &&
-    [c.title,c.source,c.text,c.topic].join(" ").toLowerCase().includes(query.toLowerCase().trim()));
-  const full = report.maxItems !== null && report.items.length >= report.maxItems;
-  function add(c: Card) {
-    const refs = c.links.map(l => l.label + " — " + l.url).join("\n");
-    try {
-      report.addManualItem({title:c.title, source:c.source, region:"", quality:"partial",
-        text:c.text + (c.kind === "article" ? "" : "\n\n" + refs), url:c.links[0].url});
-      setMessage("Материал добавлен в текущий обзор.");
-    } catch { setMessage("Не удалось добавить материал."); }
-  }
-  return <>
-    <button disabled={busy} onClick={() => void load()}>Банки</button>
-    <dialog ref={dialog} style={{width:"min(850px,90vw)",maxHeight:"85vh",padding:24,color:"#17333a",background:"#fff",border:"1px solid #aac",borderRadius:12}}>
-      <button style={{float:"right"}} onClick={() => dialog.current?.close()}>Закрыть</button>
-      <h2>Bank-BB · Черновик</h2>
-      {data && <><p>{data.run_id} · {data.mode === "reviewed" ? "После редактуры" : "Автоматический отбор"} · {rows.length} материалов</p>
-        <p>Выбранные материалы попадут в обзор активного модуля. Перед экспортом проверьте текст.</p>
-        <select aria-label="Раздел" value={section} onChange={e=>setSection(Number(e.target.value))}>
-          {["Все разделы","Нацбанк","Банки Беларуси","Экспертные оценки","Мировые рынки"].map((t,i)=><option key={i} value={i}>{t}</option>)}
-        </select> <input placeholder="Поиск по выпуску" value={query} onChange={e=>setQuery(e.target.value)}/>
-      </>}
-      <p role="status">{full ? "Достигнут лимит текущего обзора." : message}</p>
-      {rows.map(c=>{
-        const added=report.items.some(x=>x.url===c.links[0].url && x.title===c.title);
-        return <article key={c.id} style={{borderTop:"1px solid #ccc",padding:"16px 0",whiteSpace:"normal"}}>
-          <small>{c.sections.join(", ")} · {c.kind==="story"?"Сюжет":c.kind==="direction"?"Направление":c.source} {c.published?.slice(0,10)}</small>
-          <h3>{c.title}</h3><p style={{whiteSpace:"pre-wrap"}}>{c.text}</p>
-          {c.links.map((l,i)=><button key={i} style={{color:"#075c63",whiteSpace:"normal",textDecoration:"underline"}} onClick={()=>void desktopApi.openUrl(l.url).catch(()=>setMessage("Ссылка не открылась."))}>{l.label}</button>)}
-          <button disabled={!report.ready || added || full} onClick={()=>add(c)}>{added?"В обзоре":"Добавить в обзор"}</button>
-        </article>;
-      })}
-    </dialog>
-  </>;
+import { ReportView } from "./views/ReportView";
+import { TranscriptionView } from "./views/TranscriptionView";
+import { useI18n } from "./i18n";
+import "./bank.css";
+type Run = {run_id:string;window_end:string;window_start:string};
+type Mark = "clear"|"flag"|"hidden";
+type Page = "dashboard"|"archive"|"report"|"analytics"|"sources"|"data"|"audio";
+const date=(v:string)=>new Date(v).toLocaleDateString("ru-RU",{timeZone:"Europe/Minsk"});
+export function BankDrafts({token,room,query}:{token:string;room:ReactNode;query:string}){
+ const {locale,t}=useI18n();
+ const tr=(ru:string,be:string)=>locale==="be"?be:ru;
+ const report=useReportWorkspace();
+ const [page,setPage]=useState<Page>("dashboard");
+ const [runs,setRuns]=useState<Run[]>([]);
+ const [draft,setDraft]=useState<Draft|null>(null);
+ const [rid,setRid]=useState("");
+ const [filter,setFilter]=useState("all");
+ const [source,setSource]=useState("");
+ const [marks,setMarks]=useState<Record<string,Mark>>({});
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState(false);
+ const [reload,refresh]=useState(0);
+ const [part,setPart]=useState(0);
+ const labels=[tr("Все разделы","Усе раздзелы"),tr("Национальный банк Беларуси","Нацыянальны банк Беларусі"),tr("Беларусбанк и другие банки","Беларусбанк і іншыя банкі"),tr("Экспертные оценки и экономика Беларуси","Экспертныя ацэнкі і эканоміка Беларусі"),tr("Международные рынки и банки","Міжнародныя рынкі і банкі")];
+ const menu:[Page,string,string][]=[["dashboard","▦",t("nav.dashboard")],["archive","▤",t("nav.archive")],["report","✎",t("nav.report")],["analytics","◫",t("nav.analytics")],["sources","◎",t("nav.sources")],["audio","◍",tr("Транскрипция","Транскрыпцыя")],["data","⇩",t("nav.data")]];
+ async function request(path:string,body?:object){
+   const cfg=loadWorkroomConfig();
+   if(new URL(cfg.url).origin!=="https://kcmmnngcjfmyjzzczvko.supabase.co")throw Error();
+   const r=await fetch(url+path,{method:body?"PATCH":"GET",body:body?JSON.stringify(body):undefined,
+    headers:{Authorization:"Bearer "+token,"x-monitor-key":cfg.anonKey,"Content-Type":"application/json"},
+    cache:"no-store",redirect:"error",signal:AbortSignal.timeout(25000)});
+   if(!r.ok)throw Error();
+   return r.json();
+ }
+ useEffect(()=>{
+   let current=true;
+   setBusy(true);setError(false);setDraft(null);
+   Promise.all([request("?list=1"),request("?marks=1&run="+encodeURIComponent(rid))]).then(([list,result])=>{
+     if(!current)return;
+     if(!Array.isArray(list.runs)||result.draft&&result.draft.schema!=="bank.draft.v1")throw Error();
+     setRuns(list.runs);setDraft(result.draft);
+     setMarks(Object.fromEntries((result.states||[]).map((m:{item_id:string;state:Mark})=>[m.item_id,m.state])));
+   }).catch(()=>{if(current)setError(true)}).finally(()=>{if(current)setBusy(false)});
+   return ()=>{current=false};
+ },[token,rid,reload]);
+ const all=draft?.items||[];
+ const active=all.filter(c=>!marks[c.id]||marks[c.id]==="clear");
+ const articles=active.filter(c=>c.kind==="article");
+ const sources=Array.from(new Set(articles.map(c=>c.source))).sort();
+ const flagged=all.filter(c=>marks[c.id]==="flag").length;
+ const hidden=all.filter(c=>marks[c.id]==="hidden").length;
+ function go(next:Page){
+   if(next==="dashboard")setRid("");
+   setPage(next);setSource("");setPart(0);setFilter("all");
+   document.querySelector(".bank-main")?.scrollTo(0,0);
+   window.scrollTo(0,0);
+ }
+ function chosen(c:Card){return report.items.find(x=>x.title===c.title&&x.url===c.links[0].url)}
+ async function mark(c:Card,state:Mark){
+   if(!draft||busy)return;
+   setBusy(true);setError(false);
+   try{
+     await request("?run="+encodeURIComponent(draft.run_id),{item_id:c.id,state});
+     setMarks(prev=>({...prev,[c.id]:state}));
+   }catch{setError(true)}finally{setBusy(false)}
+ }
+ function toggle(c:Card){
+   const prev=chosen(c);
+   if(prev){report.remove(prev.documentUid);return}
+   const refs=c.kind==="article"?"":"\n\n"+c.links.map(l=>l.label+" — "+l.url).join("\n");
+   report.addManualItem({title:c.title,source:c.source,region:"",text:c.text+refs,url:c.links[0].url,quality:"partial"});
+ }
+ function open(l:Link){if(/^https?:\/\//i.test(l.url))void desktopApi.openUrl(l.url).catch(()=>setError(true))}
+ function rich(c:Card){
+   let offset=0;const output:ReactNode[]=[];
+   c.links.forEach((l,i)=>{
+    const pos=c.text.indexOf(l.label,offset);
+    if(pos<0||!l.label)return;
+    output.push(c.text.slice(offset,pos),<button className="bank-link" key={i} onClick={()=>open(l)}>{l.label}</button>);
+    offset=pos+l.label.length;
+   });
+   return [...output,c.text.slice(offset)];
+ }
+ function card(c:Card){
+   const flag=marks[c.id]==="flag",removed=marks[c.id]==="hidden",added=chosen(c);
+   return <article className={"publication-card"+(flag?" flagged":"")} key={c.id}>
+     <div className="publication-meta"><button className="bank-link" onClick={()=>open(c.links[0])}>{c.source}</button>
+       {c.published&&date(c.published)} {c.kind==="story"?tr("Сюжет","Сюжэт"):c.kind==="direction"?tr("Направление","Напрамак"):""}
+       {flag&&tr("Нерелевантно?","Нерэлевантна?")}</div>
+     {c.kind==="article"?<button className="publication-title" onClick={()=>open(c.links[0])}>{c.title}</button>:<h3>{c.title}</h3>}
+     <div className="bank-text">{rich(c)}</div>
+     <div className="publication-actions">
+       <button className={added?"secondary-button":"primary-button"} disabled={!report.ready||(!added&&(flag||removed))} onClick={()=>toggle(c)}>{added?tr("Убрать из обзора","Прыбраць з агляду"):tr("В обзор","У агляд")}</button>
+       {!removed&&<button className="secondary-button" style={{color:"#b63032"}} disabled={busy} aria-pressed={flag} onClick={()=>void mark(c,flag?"clear":"flag")}>⚑ {flag?tr("Снять флажок","Зняць сцяжок"):tr("Нерелевантно?","Нерэлевантна?")}</button>}
+       <button className="ghost-button" disabled={busy} onClick={()=>void mark(c,removed?"clear":"hidden")}>{removed?tr("Восстановить","Аднавіць"):tr("Удалить из выпуска","Выдаліць з выпуску")}</button>
+       {added&&(removed||flag)&&<small>{tr("Осталось в редакторе","Засталося ў рэдактары")}</small>}
+     </div>
+   </article>
+ }
+ const visible=all.filter(c=>(!source||c.source===source)&&[c.title,c.source,c.text,c.topic].join(" ").toLowerCase().includes(query.trim().toLowerCase())&&
+   (filter==="hidden"?marks[c.id]==="hidden":filter==="flag"?marks[c.id]==="flag":marks[c.id]!=="hidden"&&(filter==="all"||c.kind===filter)));
+ function block(i:number){
+   const group=visible.filter(c=>c.sections.includes(i));
+   const topics=Array.from(new Set(group.filter(c=>c.kind==="story").map(c=>c.title).concat(group.flatMap(c=>c.topic?[c.topic]:[]))));
+   const single=tr("Самостоятельные материалы","Самастойныя матэрыялы");
+   const extras=group.filter(c=>c.kind!=="story"&&!c.topic);
+   return <section className="panel bank-block" key={i}>
+     <div className="panel-head"><h3>{i}. {labels[i]}</h3><b>{group.length}</b></div>
+     {!group.length&&<p>{tr("Нет материалов по выбранным условиям","Няма матэрыялаў паводле выбраных умоў")}</p>}
+     {i!==4?group.map(card):<>
+       {topics.filter(t=>group.some(c=>c.title===t&&c.kind==="story")).map(topic=>{
+         const related=group.filter(c=>c.topic===topic);
+         return <div className="bank-block" key={topic}>{group.filter(c=>c.kind==="story"&&c.title===topic).map(card)}
+           {!!related.length&&<details><summary>{tr("Публикации по теме","Публікацыі па тэме")} · {related.length}</summary>{related.map(card)}</details>}</div>
+       })}
+       {topics.filter(t=>!group.some(c=>c.title===t&&c.kind==="story")).map(topic=><div key={topic}><h3>{topic==="Самостоятельные материалы"?single:topic}</h3>{topic==="Самостоятельные материалы"&&extras.filter(c=>c.kind==="direction").map(card)}{group.filter(c=>c.topic===topic).map(card)}</div>)}
+       {extras.filter(c=>c.kind!=="direction"||!topics.includes("Самостоятельные материалы")).map(card)}
+     </>}
+   </section>
+ }
+ function nav(m:typeof menu[number]){
+   const [id,icon,label]=m;
+   return <button key={id} className={"nav-item"+(page===id?" active":"")} onClick={()=>go(id)}><span className="nav-icon">{icon}</span>{label}{id==="report"&&!!report.items.length&&<span className="report-count-badge">{report.items.length}</span>}</button>
+ }
+ const metrics=[[articles.length,tr("публикаций","публікацый")],[sources.length,tr("источников","крыніц")],[active.filter(c=>c.kind==="story").length,tr("сюжетов","сюжэтаў")],[flagged,tr("с флажком","са сцяжком")],[report.items.length,tr("в редакторе","у рэдактары")]];
+ return <div className="layout">
+   <aside className="sidebar"><div className="nav-label">{t("nav.label")}</div>{menu.slice(0,5).map(nav)}{room}{menu.slice(5).map(nav)}<div className="sidebar-spacer"/><button className="side-status side-status-button" onClick={()=>go("data")}><span className={"status-dot"+(busy?" pulse":"")}/><div><b>Bank-BB</b><small>{draft?date(draft.end):"Supabase"}</small></div></button></aside>
+   <main className="content bank-main">{page==="report"?<ReportView bank/>:page==="audio"?<TranscriptionView/>:<div className="view-stack">
+    <section className="view-heading"><div><div className="eyebrow dark">BANK-BB</div><h2>{page==="dashboard"?tr("Мониторинг банковского сектора","Маніторынг банкаўскага сектара"):menu.find(x=>x[0]===page)?.[2]}</h2>
+     {draft&&<p>{tr("Выпуск","Выпуск")} · {date(draft.start)} – {date(draft.end)} · {draft.mode==="reviewed"?tr("После редактуры","Пасля рэдагавання"):tr("Автоматический отбор","Аўтаматычны адбор")}</p>}</div>
+     <button className="secondary-button" disabled={busy} onClick={()=>refresh(x=>x+1)}>{busy?tr("Загрузка…","Загрузка…"):tr("Обновить","Абнавіць")}</button></section>
+    {error&&<div role="alert" className="panel">{tr("Действие не выполнено. Проверьте подключение и обновите данные.","Дзеянне не выканана. Праверце падключэнне і абнавіце даныя.")}</div>}
+    {!busy&&!draft&&!error&&<div className="panel">{tr("Выпусков пока нет","Выпускаў пакуль няма")}</div>}
+    {page==="archive"&&<select className="bank-select" value={rid||runs[0]?.run_id||""} onChange={e=>setRid(e.target.value)}>{runs.map(r=><option key={r.run_id} value={r.run_id}>{date(r.window_start)} – {date(r.window_end)} · {r.run_id}</option>)}</select>}
+    {draft&&<>
+      <div className="kpi-grid" style={{gridTemplateColumns:"repeat(5,minmax(0,1fr))"}}>{metrics.map(([n,label])=><div key={label} className="kpi"><strong>{n}</strong><span>{label}</span></div>)}</div>
+      {(page==="dashboard"||page==="archive")&&<>
+       <div className="bank-controls">{labels.map((l,i)=><button key={i} className={part===i?"primary-button":"secondary-button"} onClick={()=>setPart(i)}>{l}</button>)}
+       <select className="bank-select" value={filter} onChange={e=>setFilter(e.target.value)}>
+       <option value="all">{tr("Все материалы","Усе матэрыялы")}</option><option value="story">{tr("Сюжеты","Сюжэты")}</option><option value="article">{tr("Публикации","Публікацыі")}</option><option value="flag">⚑ {tr("С флажком","Са сцяжком")} ({flagged})</option><option value="hidden">{tr("Удалённые","Выдаленыя")} ({hidden})</option></select>
+       {source&&<button className="secondary-button" onClick={()=>setSource("")}>{source} ×</button>}</div>
+       {(part?[part]:[1,2,3,4]).map(block)}</>}
+      {page==="analytics"&&<section className="panel bank-block"><p>{tr("Без удалённых и отмеченных флажком. Одна публикация может входить в несколько разделов.","Без выдаленых і пазначаных сцяжком. Адна публікацыя можа ўваходзіць у некалькі раздзелаў.")}</p>{[1,2,3,4].map(i=>{
+        const n=articles.filter(c=>c.sections.includes(i)).length;
+        return <div key={i}><b>{labels[i]} · {n}</b><progress style={{width:"100%"}} max={articles.length||1} value={n}/></div>})}</section>}
+      {page==="sources"&&<section className="panel bank-block">{sources.map(s=><button key={s} className="publication-title" onClick={()=>{go("archive");setSource(s)}}>{s} · {articles.filter(c=>c.source===s).length}</button>)}</section>}
+      {page==="data"&&<section className="panel bank-block"><h3>Bank-BB · Supabase</h3><p>{draft.run_id} · {all.length} {tr("материалов","матэрыялаў")}</p><p>{tr("Выпусков в архиве","Выпускаў у архіве")} · {runs.length}</p><button className="secondary-button" onClick={()=>{go("archive");setFilter("hidden")}}>{tr("Удалённые","Выдаленыя")} · {hidden}</button></section>}
+    </>}
+   </div>}</main>
+ </div>
 }
