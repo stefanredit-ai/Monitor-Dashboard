@@ -89,6 +89,7 @@ export default function App() {
   const [view, setView] = useState<ViewKey>("dashboard");
   const [monitorKey, setMonitorKey] = useState<MonitorKey>("social_economic");
   const [wReviewOpen, setWReviewOpen] = useState(false);
+  const [visited,setVisited]=useState(false);
   const [bankMode,setBankMode]=useState(false);
   const [bankQuery,setBankQuery]=useState("");
   const [eventOpen, setEventOpen] = useState(false);
@@ -433,6 +434,8 @@ export default function App() {
     setWReviewDenied(false);
     const state = access.monitors.find((item) => item.monitorKey === next);
     if (!access.profile.isAdmin && (next === "world_trends" ? !access.canOpenModule(next) : state && !state.enabled)) return;
+    setSearchOpen(false); setWorkroomOpen(false);
+    if (next === monitorKey && bankMode) {setView("dashboard"); return;}
     if (next === monitorKey && !wReviewOpen && !eventOpen && !transcriptionOpen && !networksOpen) return;
     setWReviewOpen(false);
     setEventOpen(false);
@@ -541,12 +544,13 @@ export default function App() {
             setNetworksOpen(false); setWorkroomOpen(false); setSearchOpen(false);
           }}>{locale === "be" ? "Падзея" : "Событие"}</button>}
           {networksAllowed && <button className={networksOpen ? "active" : ""} onClick={() => { setBankMode(false); setEventOpen(false); setNetworksOpen(true); setWReviewOpen(false); setTranscriptionOpen(false); setWReviewDenied(false); setWorkroomOpen(false); }} title={locale === "be" ? "Сацыяльныя сеткі: TikTok і Threads" : "Социальные сети: TikTok и Threads"}>{locale === "be" ? "Сеткі" : "Сети"}</button>}
-          {access.profile.isAdmin && <button className={bank?"bank-tab active":"bank-tab"} onClick={()=>{setBankMode(true);setBankQuery("");setSearchOpen(false);setEventOpen(false);setNetworksOpen(false);setWorkroomOpen(false);setTranscriptionOpen(false);setWReviewOpen(false);setWReviewDenied(false)}}>{locale==="be"?"Банкі":"Банки"}</button>}
+          {access.profile.isAdmin && <button aria-pressed={bank} className={bank?"bank-tab active":"bank-tab"} onClick={()=>{setVisited(true);setBankMode(true);setSearchOpen(false);setEventOpen(false);setNetworksOpen(false);setWorkroomOpen(false);setTranscriptionOpen(false);setWReviewOpen(false);setWReviewDenied(false)}}>{locale==="be"?"Банкі":"Банки"}</button>}
         </div>
         <button className="account-button" onClick={access.logout} title={locale === "be" ? "Выйсці" : "Выйти"}><span>{access.profile.displayName}</span><small>{access.profile.isAdmin ? (locale === "be" ? "адміністратар" : "администратор") : (locale === "be" ? "аператар" : "оператор")}</small></button>
       </div>
     </header>
-    {bank && access.session ? <ReportProvider key={access.session.userId} scope={"bank_bb_"+access.session.userId}><BankDrafts token={access.session.accessToken} room={workroomButton} query={bankQuery}/></ReportProvider> : <div className={`layout${eventOpen && eventAllowed ? " event-trace-layout" : ""}`}>{!(eventOpen && eventAllowed) && <aside className="sidebar">{networksOpen && networksAllowed ? <><div className="nav-label">{locale === "be" ? "Сеткі" : "Сети"}</div>
+    {visited && access.profile.isAdmin && access.session && <div key={"bank-"+access.session.userId} style={{display:bank?"contents":"none"}}><ReportProvider scope={"bank_bb_"+access.session.userId}><BankDrafts token={access.session.accessToken} room={workroomButton} query={bankQuery}/></ReportProvider></div>}
+    {!bank && <div key="standard" className={`layout${eventOpen && eventAllowed ? " event-trace-layout" : ""}`}>{!(eventOpen && eventAllowed) && <aside className="sidebar">{networksOpen && networksAllowed ? <><div className="nav-label">{locale === "be" ? "Сеткі" : "Сети"}</div>
         <button className={`nav-item ${networksPlatform === "tiktok" && networksPage === "home" ? "active" : ""}`}
           onClick={() => { setNetworksPlatform("tiktok"); setNetworksPage("home"); }}>
           <span className="nav-icon">◉</span><span>{locale === "be" ? "Агляд TikTok" : "Обзор TikTok"}</span>
@@ -563,7 +567,7 @@ export default function App() {
         <div className="sidebar-spacer" /></> : wReviewOpen && wReviewAllowed ? <><div className="nav-label">{t("nav.label")}</div>{workroomButton}<button className="nav-item" onClick={() => { setTranscriptionOpen(true); setWReviewOpen(false); setWorkroomOpen(false); }}><span className="nav-icon">◍</span><span>{locale === "be" ? "Транскрыпцыя" : "Транскрипция"}</span></button><button className={`nav-item ${wReviewSection === "style" ? "active" : ""}`} onClick={() => { setWReviewSection("style"); setWorkroomOpen(false); }}><span className="nav-icon">✦</span><span>{locale === "be" ? "Аўтарскі стыль" : "Авторский стиль"}</span></button><div className="sidebar-spacer" /></> : <><div className="nav-label">{t("nav.label")}</div>{nav.filter((item) => item.key !== "data" && (item.key !== "sources" || access.profile.isAdmin && monitorKey !== "world_trends")).map((item) => <button key={item.key} className={`nav-item ${view === item.key ? "active" : ""}`} onClick={() => navigate(item.key)}><span className="nav-icon">{item.icon}</span><span>{item.label}{item.key === "report" && report.pendingCount > 0 && <span className="report-count-badge">{report.pendingCount}</span>}</span></button>)}{workroomButton}<button className={`nav-item ${transcriptionOpen ? "active" : ""}`} onClick={() => { setTranscriptionOpen(true); setWReviewOpen(false); setWorkroomOpen(false); }}><span className="nav-icon">◍</span><span>{locale === "be" ? "Транскрыпцыя" : "Транскрипция"}</span></button>{!access.profile.isAdmin && <button className="nav-item" disabled={syncBusy || monitorBlocked} onClick={() => void performSync(syncSettings)}><span className="nav-icon">↻</span><span>{syncBusy ? (locale === "be" ? "Сінхранізацыя…" : "Синхронизация…") : (locale === "be" ? "Сінхранізацыя" : "Синхронизация")}</span></button>}{access.profile.isAdmin && nav.filter((item) => item.key === "data").map((item) => <button key={item.key} className={`nav-item ${view === item.key ? "active" : ""}`} onClick={() => navigate(item.key)}><span className="nav-icon">{item.icon}</span>{item.label}</button>)}<div className="sidebar-spacer" />{access.profile.isAdmin ? <button className="side-status side-status-button" onClick={() => navigate("data")} title={t("data.syncNow")}><span className={`status-dot ${syncBusy ? "pulse" : ""}`} /><div><b>{syncSettings.autoSync ? t("sync.autoLabel") : t("status.localDb")}</b><small>{syncSettings.autoSync && syncSettings.repository ? (syncStatusText || t("status.ready")) : dashboard ? t("status.stats", { docs: dashboard.publications, sources: dashboard.activeSources }) : t("status.initializing")}</small></div></button> : <div className="side-status"><span className="status-dot" /><div><b>{t("status.localDb")}</b><small>{dashboard ? t("status.stats", { docs: dashboard.publications, sources: dashboard.activeSources }) : t("status.initializing")}</small></div></div>}</>}</aside>}
       <main className="content">{eventOpen && eventAllowed ? <EventTraceView key={access.session!.userId} /> : networksOpen && networksAllowed ? <NetworksView key={`${access.session.userId}:${access.profile.isAdmin}`} page={networksPage} platform={networksPlatform} onPlatformChange={setNetworksPlatform} /> : transcriptionOpen ? <TranscriptionView /> : wReviewOpen && wReviewAllowed ? <WReviewView key={access.session!.userId} userId={access.session!.userId} section={wReviewSection} onCloseStyle={() => setWReviewSection("review")} /> : standardContent}</main>
     </div>}
-    <SearchOverlay key={monitorKey} query={globalQuery} open={searchOpen} onClose={() => setSearchOpen(false)} onShowArchive={showArchiveForSearch} /><WorkroomDrawer key={access.session.userId} open={workroomOpen} onClose={() => setWorkroomOpen(false)} onUnreadChange={setWorkroomUnread} />
+    <SearchOverlay key={monitorKey} query={globalQuery} open={!bank && searchOpen} onClose={() => setSearchOpen(false)} onShowArchive={showArchiveForSearch} /><WorkroomDrawer key={"room-"+access.session.userId} open={workroomOpen} onClose={() => setWorkroomOpen(false)} onUnreadChange={setWorkroomUnread} />
   </div>;
 }
 
