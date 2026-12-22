@@ -87,9 +87,9 @@ function loadLocal(monitorKey: string): ReportState {
   catch { return emptyState(); }
 }
 
-export function ReportProvider({ children }: { children: ReactNode }) {
-  const [monitorKey, setMonitorKey] = useState(() => desktopApi.activeMonitorKey());
-  const [state, setState] = useState<ReportState>(() => loadLocal(desktopApi.activeMonitorKey()));
+export function ReportProvider({ children, scope }: { children: ReactNode; scope?: string }) {
+  const [monitorKey, setMonitorKey] = useState(() => scope ?? desktopApi.activeMonitorKey());
+  const [state, setState] = useState<ReportState>(() => loadLocal(scope ?? desktopApi.activeMonitorKey()));
   const [ready, setReady] = useState(false);
   const [busyDocumentUid, setBusyDocumentUid] = useState<string | null>(null);
 
@@ -127,6 +127,7 @@ export function ReportProvider({ children }: { children: ReactNode }) {
   }, [monitorKey]);
 
   useEffect(() => {
+    if (scope) return;
     const onMonitorChanged = () => setMonitorKey(desktopApi.activeMonitorKey());
     window.addEventListener("monitor:changed", onMonitorChanged);
     return () => window.removeEventListener("monitor:changed", onMonitorChanged);
@@ -300,3 +301,4 @@ export function useReportWorkspace() {
   if (!value) throw new Error("useReportWorkspace must be used inside ReportProvider");
   return value;
 }
+
