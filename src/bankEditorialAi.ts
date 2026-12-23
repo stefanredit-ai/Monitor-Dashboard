@@ -108,3 +108,21 @@ export async function fetchBankFullText(url: string) {
     reason: typeof payload.reason === "string" ? payload.reason : null,
   };
 }
+
+/** Persist an operator-requested full-text upgrade in the existing private draft.
+ * The server rejects shortening and non-article/unknown items and archives the old payload. */
+export async function persistBankFullText(input: { runId: string; itemId: string; text: string; textStatus: "full" | "partial"; textSource: string; textLength: number; textHash: string; retrievedAt: string }) {
+  if (!/^[A-Za-z0-9_-]{1,96}$/.test(input.runId) || !/^[a-f0-9]{64}$/.test(input.itemId)) throw new BankAiError("TEXT_PERSIST_UNAVAILABLE", 422);
+  const config = loadWorkroomConfig(); const current = loadWorkroomSession();
+  if (!current) throw new BankAiError("AI_AUTH_REQUIRED", 401);
+  const session = await ensureWorkroomSession(config, current);
+  const response = await fetch(`https://caskauzffgfjxiwiexhf.supabase.co/functions/v1/bank-drafts?run=${encodeURIComponent(input.runId)}&text=1`, {
+    method: "PATCH", headers: { Authorization: `Bearer ${session.accessToken}`, "x-monitor-key": config.anonKey, "Content-Type": "application/json" },
+    body: JSON.stringify({ schema: "bank.draft.itemtext.v1", item_id: input.itemId, full_text: input.text, text_status: input.textStatus,
+      text_source: input.textSource, text_length: input.textLength, text_hash: input.textHash, retrieved_at: input.retrievedAt }),
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(25000),
+  });
+  const raw = await response.text(); let payload: Record<string, unknown> = {}; try { payload = JSON.parse(raw); } catch { /* error below */ }
+  if (!response.ok) throw new BankAiError(String(payload.error || `HTTP_${response.status}`), response.status, payload);
+  return { updated: payload.updated === true, previousLength: Number(payload.previous_length || 0) };
+}

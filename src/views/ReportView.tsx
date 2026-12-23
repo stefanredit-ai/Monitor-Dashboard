@@ -7,7 +7,7 @@ import { useReportWorkspace } from "../reportWorkspace";
 import type { ReportDraftItem } from "../types";
 import { compressionReduction, exactCompressForProfile, type CompressionMode } from "../editorialCompression";
 import { aiCompress } from "../editorialAi";
-import { BankAiError, bankAiCompress, bankAiUsage, confirmBankAiApplication, fetchBankFullText, MAX_BANK_AI_APPLICATIONS } from "../bankEditorialAi";
+import { BankAiError, bankAiCompress, bankAiUsage, confirmBankAiApplication, fetchBankFullText, MAX_BANK_AI_APPLICATIONS, persistBankFullText } from "../bankEditorialAi";
 import { translateLArticle } from "../lTranslate";
 import { exactCompressionBasis, compressionDisplayBasis } from "../editorialWorkingText";
 
@@ -287,9 +287,21 @@ export function ReportView({bank=false}:{bank?:boolean}={}) {
       report.applyFetchedFullText(target.documentUid, fetched.text, fetched.textStatus, {
         textSource: fetched.textSource, textHash: fetched.textHash, retrievedAt: fetched.retrievedAt, textLength: fetched.textLength,
       });
-      setStatus(fetched.textStatus === "full"
+      let central = "";
+      if (target.bankRunId && target.bankItemId && fetched.textHash) {
+        try {
+          const saved = await persistBankFullText({ runId: target.bankRunId, itemId: target.bankItemId, text: fetched.text, textStatus: fetched.textStatus, textSource: fetched.textSource, textLength: fetched.textLength, textHash: fetched.textHash, retrievedAt: fetched.retrievedAt });
+          central = saved.updated ? (be ? " Захавана ў выпуску." : " Сохранено в выпуске.") : "";
+        } catch (reason) {
+          const code = reason instanceof BankAiError ? reason.code : "";
+          central = code === "text_not_longer"
+            ? (be ? " У цэнтральным выпуску пакінуты большы стары тэкст; лакальна прымянецца новы." : " В центральном выпуске оставлен более длинный старый текст; локально применён новый.")
+            : (be ? " Лакальна захавана; цэнтральны выпуск не абноўлены." : " Локально сохранено; центральный выпуск не обновлён.");
+        }
+      }
+      setStatus((fetched.textStatus === "full"
         ? (be ? `Поўны тэкст атрыманы з першакрыніцы: ${fetched.textLength.toLocaleString()} сімвалаў. Кампрэсія разблакіравана.` : `Полный текст получен из первоисточника: ${fetched.textLength.toLocaleString()} символов. Компрессия разблокирована.`)
-        : (be ? "Атрыманы толькі частковы тэкст. Ён захаваны з адпаведным статусам; можна ўставіць поўны тэкст уручную." : "Получен только частичный текст. Он сохранён с соответствующим статусом; можно вставить полный текст вручную."));
+        : (be ? "Атрыманы толькі частковы тэкст. Ён захаваны з адпаведным статусам; можна ўставіць поўны тэкст уручную." : "Получен только частичный текст. Он сохранён с соответствующим статусом; можно вставить полный текст вручную.")) + central);
     } catch (reason) {
       const code = reason instanceof BankAiError ? reason.code : String(reason);
       setStatus("");
