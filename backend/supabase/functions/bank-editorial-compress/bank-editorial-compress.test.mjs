@@ -186,3 +186,56 @@ test("full-text extraction keeps paragraphs and returns validated metadata", asy
   const r = await fetchPublicArticle("https://example.com/news/1", deps);
   assert.equal(r.ok, true); assert.equal(r.text_status, "full"); assert.equal(r.paragraphs, 4); assert.match(r.text_hash, /^[a-f0-9]{64}$/);
 });
+
+const compressedJson = JSON.stringify({ compressed_text: compressed });
+const outputText = (text) => ({ type: "output_text", text });
+const assistantMessage = (...parts) => ({ type: "message", role: "assistant", status: "completed", content: parts });
+const completedOutput = (...items) => ({ object: "response", status: "completed", output: items, usage: { input_tokens: 12, output_tokens: 7 } });
+// Real entry point and parser; all three outbound dependencies (auth, DB and AI)
+// are local fixtures. No provider token, remote request or archive is required.
+async function isolatedCloudflareResult(envelope) {
+  const db = makeDb(); const order = [];
+  const deps = makeDeps(db, {
+    groq: () => { order.push("groq-fixture"); return json({}, 429); },
+    cloudflare: () => { order.push("cloudflare-fixture"); return json(envelope); },
+  }, { CLOUDFLARE_ACCOUNT_ID: "account-fixture", CLOUDFLARE_API_TOKEN: "token-fixture" });
+  const response = await handleBankEditorialCompress(request({ action: "compress", document_uid: "bank:fixture:cloudflare", text: source, mode: "standard" }), deps);
+  return { db, order, response, data: await response.json() };
+}
+
+for (const [name, envelope] of [
+  ["wrapped Responses, split text with ignored reasoning and tool output", { result: completedOutput(
+    { type: "reasoning", content: [outputText("never part of the answer")] },
+    { type: "function_call", arguments: compressedJson },
+    { type: "message", role: "user", content: [outputText("not the assistant")] },
+    assistantMessage(outputText(compressedJson.slice(0, 50)), outputText(compressedJson.slice(50))),
+  ) }],
+  ["top-level Responses", completedOutput(assistantMessage(outputText(compressedJson)))],
+  ["legacy Chat Completions", { result: { choices: [{ message: { content: compressedJson } }] } }],
+  ["legacy structured response", { result: { response: { compressed_text: compressed } } }],
+]) {
+  test("isolated Cloudflare adapter reads " + name, async () => {
+    const { response, data, db, order } = await isolatedCloudflareResult(envelope);
+    assert.equal(response.status, 200); assert.equal(data.provider, "cloudflare");
+    assert.equal(data.compressed_text.replace(/\s+/g, " ").trim(), compressed.replace(/\s+/g, " ").trim()); assert.equal(data.fallback_used, true);
+    if ((envelope.result ?? envelope).output) assert.equal(data.usage.total_tokens, 19);
+    assert.deepEqual(order, ["groq-fixture", "cloudflare-fixture"]);
+    assert.equal(db.attempts[0].applied_at, undefined);
+  });
+}
+
+for (const [name, envelope, why] of [
+  ["reasoning and tools only", completedOutput({ type: "reasoning", content: [outputText(compressedJson)] }, { type: "function_call", arguments: compressedJson }), "empty_provider_response"],
+  ["incomplete response", { ...completedOutput(assistantMessage(outputText(compressedJson))), status: "incomplete" }, "empty_provider_response"],
+  ["incomplete message", completedOutput({ ...assistantMessage(outputText(compressedJson)), status: "in_progress" }), "empty_provider_response"],
+  ["refusal with misleading text", completedOutput(assistantMessage(outputText(compressedJson), { type: "refusal", refusal: "no" })), "empty_provider_response"],
+  ["invalid JSON", completedOutput(assistantMessage(outputText("not JSON"))), "invalid_json_content"],
+  ["JSON missing expected field", completedOutput(assistantMessage(outputText('{"summary":"not compressed_text"}'))), "missing_compressed_text"],
+]) {
+  test("isolated Cloudflare adapter rejects " + name, async () => {
+    const { response, db, order } = await isolatedCloudflareResult({ result: envelope });
+    assert.equal(response.status, 502); assert.equal(db.calls.at(-1).error_code, why);
+    assert.deepEqual(order, ["groq-fixture", "cloudflare-fixture"]);
+    assert.notEqual(db.attempts[0].status, "success"); assert.equal(db.attempts[0].applied_at, undefined);
+  });
+}

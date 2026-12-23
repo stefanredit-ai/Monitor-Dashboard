@@ -120,6 +120,24 @@ function groqPayload(text: string, mode: EffectiveMode, userContext: string, ret
   };
 }
 
+// Workers AI may return legacy response/choices or a Responses API envelope.
+// Read only completed assistant output text. Never walk arbitrary JSON: tool
+// calls and reasoning can contain plausible JSON that is not the final answer.
+function cloudflareContent(answer: any): unknown {
+  if (!Array.isArray(answer?.output)) return answer?.response ?? answer?.choices?.[0]?.message?.content;
+  if (answer.status != null && answer.status !== "completed") return undefined;
+  const chunks: string[] = [];
+  for (const item of answer.output) {
+    if (item?.type !== "message" || item.role !== "assistant") continue;
+    if ((item.status != null && item.status !== "completed") || !Array.isArray(item.content)) return undefined;
+    for (const part of item.content) {
+      if (part?.type === "refusal") return undefined;
+      if (part?.type === "output_text" && typeof part.text === "string") chunks.push(part.text);
+    }
+  }
+  return chunks.join("");
+}
+
 async function callProvider(provider: Provider, deps: Deps, text: string, mode: EffectiveMode, userContext: string, retryReason: string): Promise<ProviderResult> {
   const started = deps.now();
   let url = ""; let headers: Record<string, string> = { "Content-Type": "application/json" }; let payload: Record<string, unknown>;
@@ -150,7 +168,7 @@ async function callProvider(provider: Provider, deps: Deps, text: string, mode: 
   let decoded: any;
   try { decoded = JSON.parse(raw); } catch { return { ok: false, status: response.status, errorCode: "invalid_provider_json", usage: emptyUsage(), latencyMs }; }
   const answer = provider === "cloudflare" ? (decoded?.result || decoded) : decoded;
-  let content = provider === "cloudflare" ? (answer?.response ?? answer?.choices?.[0]?.message?.content) : decoded?.choices?.[0]?.message?.content;
+  let content = provider === "cloudflare" ? cloudflareContent(answer) : decoded?.choices?.[0]?.message?.content;
   if (content && typeof content === "object") content = JSON.stringify(content);
   if (typeof content !== "string" || !content.trim()) return { ok: false, status: response.status, errorCode: "empty_provider_response", usage: emptyUsage(), latencyMs };
   const usageRaw = answer?.usage || decoded?.usage || {};
