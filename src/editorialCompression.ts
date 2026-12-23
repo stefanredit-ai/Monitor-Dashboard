@@ -77,11 +77,11 @@ export function compressionRange(mode: Exclude<CompressionMode, "auto">, profile
   return { min: 18, max: 42 };
 }
 
-export function exactCompressForProfile(text: string, mode: CompressionMode = "auto", profile: "sep" | "l" = "sep") {
-  return exactCompressInternal(text, mode, profile);
+export function exactCompressForProfile(text: string, mode: CompressionMode = "auto", profile: "sep" | "l" = "sep", protectFacts = false) {
+  return exactCompressInternal(text, mode, profile, protectFacts);
 }
 
-function exactCompressInternal(text: string, mode: CompressionMode, profile: "sep" | "l") {
+function exactCompressInternal(text: string, mode: CompressionMode, profile: "sep" | "l", protectFacts = false) {
   // Exact is local and extractive: only whole original sentences are removed.
   // Paragraph boundaries stay in place; no model, network or limit counter is used.
   const originalParagraphs = paragraphs(text);
@@ -110,7 +110,7 @@ function exactCompressInternal(text: string, mode: CompressionMode, profile: "se
   };
   const removable = sentences
     .map((item, index) => ({ ...item, index, score: sentenceScore(item.sentence, item.globalIndex, sentences.length) }))
-    .filter((item) => item.globalIndex !== 0 && !protectedSentence(item.sentence))
+    .filter((item) => item.globalIndex !== 0 && (!protectFacts || !protectedSentence(item.sentence)))
     .sort((a, b) => a.score - b.score || b.globalIndex - a.globalIndex);
   const minimumSentences = effective === "extract" ? 1 : effective === "maximum" ? 2 : 3;
   for (const item of removable) {

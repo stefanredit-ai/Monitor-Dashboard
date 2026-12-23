@@ -9,7 +9,7 @@ const source = [
 ].join("\n\n");
 
 test("Bank Exact works locally, is extractive and preserves paragraphs", () => {
-  const result = exactCompressForProfile(source, "standard", "sep");
+  const result = exactCompressForProfile(source, "standard", "sep", true);
   assert.ok(result.reductionPct > 0, "should actually shorten removable prose");
   assert.ok(result.text.includes("\n\n"), "paragraph boundary must survive");
   assert.ok(result.text.includes("9,5 процента"), "numeric fact survives");
@@ -24,7 +24,7 @@ test("Bank Exact works locally, is extractive and preserves paragraphs", () => {
 
 test("Bank Exact keeps Belarusian text, does not invent content and reports no safe reduction", () => {
   const by = "Нацыянальны банк захоўвае асцярожны падыход да ацэнкі рызык. Удзельнікі рынка абмяркоўваюць бягучую сітуацыю і магчымыя сцэнарыі развіцця. Крэдытныя арганізацыі пераглядаюць уласныя планы і падыходы да кіравання ліквіднасцю. Стаўка па новых крэдытах складае 12,4 працэнта гадавых.";
-  const result = exactCompressForProfile(by, "standard", "sep");
+  const result = exactCompressForProfile(by, "standard", "sep", true);
   assert.ok(result.reductionPct > 0);
   assert.ok(result.text.includes("12,4 працэнта"), "Belarusian number survives");
   const normalized = by.replace(/\s+/g, " ").trim();

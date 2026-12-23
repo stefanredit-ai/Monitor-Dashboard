@@ -318,7 +318,7 @@ export function ReportView({bank=false}:{bank?:boolean}={}) {
   function applyExactCompression() {
     if (!active || active.sourceQuality !== "full") return;
     const basis = exactCompressionBasis(active, isLMonitor ? "l" : "sep");
-    const result = exactCompressForProfile(basis, compressionMode, isLMonitor ? "l" : "sep");
+    const result = exactCompressForProfile(basis, compressionMode, isLMonitor ? "l" : "sep", bank);
     if (result.reductionPct <= 0 || result.text.trim() === basis.trim()) {
       setError(be ? "Exact не можа бяспечна скараціць гэты тэкст: не знойдзена дазволеных другарадных сказаў або дасягнуты мінімум аб'ёму. Зыходны тэкст не зменены." : "Exact не может безопасно сократить этот текст: не найдено допустимых второстепенных предложений или достигнут минимум объёма. Исходный текст не изменён.");
       setStatus(""); return;
