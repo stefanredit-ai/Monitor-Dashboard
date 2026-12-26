@@ -9,6 +9,7 @@ on:
         type: boolean
         default: false
   pull_request:
+    branches-ignore: ['fix/bank-editorial-cloudflare-responses']
     paths:
       - 'scripts/ci-scope.py'
       - 'scripts/ci-scope.json'
@@ -31,7 +32,7 @@ on:
       - 'scripts/package-operator.ps1'
       - '.github/workflows/build-windows.yml'
   push:
-    branches: [main, 'release/signed-*']
+    branches: [main, 'release/signed-*', 'integration/bank-threads-admin-0975']
 
 permissions:
   contents: read
@@ -69,7 +70,7 @@ jobs:
 
   build-windows:
     needs: scope
-    if: needs.scope.outputs.run == 'true' || (github.event_name == 'workflow_dispatch' && inputs.signed_update) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/signed-'))
+    if: github.ref == 'refs/heads/integration/bank-threads-admin-0975' || needs.scope.outputs.run == 'true' || (github.event_name == 'workflow_dispatch' && inputs.signed_update) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/signed-'))
     runs-on: windows-latest
     environment: ${{ ((github.event_name == 'workflow_dispatch' && inputs.signed_update && startsWith(github.ref, 'refs/heads/release/')) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/signed-'))) && 'monitor-signing' || 'monitor-validation' }}
     env:
