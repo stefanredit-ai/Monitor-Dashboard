@@ -157,20 +157,21 @@ export function BankDrafts({token,room,query}:{token:string;room:ReactNode;query
    <aside className="sidebar"><div className="nav-label">{t("nav.label")}</div>{menu.slice(0,5).map(nav)}{room}{menu.slice(5).map(nav)}<div className="sidebar-spacer"/><button className="side-status side-status-button" onClick={()=>go("data")}><span className={"status-dot"+(busy?" pulse":"")}/><div><b>Bank-BB</b><small>{draft?date(draft.end):"Supabase"}</small></div></button></aside>
    <main className="content bank-main">{page==="report"?<ReportView bank/>:page==="audio"?<TranscriptionView/>:<div className="view-stack">
     <section className="view-heading"><div><div className="eyebrow dark">BANK-BB</div><h2>{page==="dashboard"?tr("Мониторинг банковского сектора","Маніторынг банкаўскага сектара"):menu.find(x=>x[0]===page)?.[2]}</h2>
-     {draft&&<p>{tr("Выпуск","Выпуск")} · {date(draft.start)} – {date(draft.end)} · {draft.mode==="reviewed"?tr("После редактуры","Пасля рэдагавання"):tr("Автоматический отбор","Аўтаматычны адбор")}</p>}</div>
+     {draft&&part!==5&&<p>{tr("Выпуск","Выпуск")} · {date(draft.start)} – {date(draft.end)} · {draft.mode==="reviewed"?tr("После редактуры","Пасля рэдагавання"):tr("Автоматический отбор","Аўтаматычны адбор")}</p>}</div>
      <button className="secondary-button" disabled={busy} onClick={()=>refresh(x=>x+1)}>{busy?tr("Загрузка…","Загрузка…"):tr("Обновить","Абнавіць")}</button></section>
     {page==="data"&&<BankControl token={token} labels={labels} done={()=>{setRid("");refresh(x=>x+1)}}/>}
     {error&&<div role="alert" className="panel">{tr("Действие не выполнено. Проверьте подключение и обновите данные.","Дзеянне не выканана. Праверце падключэнне і абнавіце даныя.")}</div>}
-    {!busy&&!draft&&!error&&<div className="panel">{tr("Выпусков пока нет","Выпускаў пакуль няма")}</div>}
+    {part!==5&&!busy&&!draft&&!error&&<div className="panel">{tr("Выпусков пока нет","Выпускаў пакуль няма")}</div>}
     {page==="archive"&&<select className="bank-select" value={rid||runs[0]?.run_id||""} onChange={e=>setRid(e.target.value)}>{runs.map(r=><option key={r.run_id} value={r.run_id}>{date(r.window_start)} – {date(r.window_end)} · {r.run_id}</option>)}</select>}
-    {draft&&<>
-      <div className="kpi-grid" style={{gridTemplateColumns:"repeat(5,minmax(0,1fr))"}}>{metrics.map(([n,label])=><div key={label} className="kpi"><strong>{n}</strong><span>{label}</span></div>)}</div>
+    {draft&&part!==5&&<div className="kpi-grid" style={{gridTemplateColumns:"repeat(5,minmax(0,1fr))"}}>{metrics.map(([n,label])=><div key={label} className="kpi"><strong>{n}</strong><span>{label}</span></div>)}</div>}
       {(page==="dashboard"||page==="archive")&&<>
-       <div className="bank-controls">{labels.map((l,i)=><button key={i} className={part===i?"primary-button":"secondary-button"} onClick={()=>setPart(i)}>{l}</button>)}
-       <select className="bank-select" value={filter} onChange={e=>setFilter(e.target.value)}>
-       <option value="all">{tr("Все материалы","Усе матэрыялы")}</option><option value="story">{tr("Сюжеты","Сюжэты")}</option><option value="article">{tr("Публикации","Публікацыі")}</option><option value="flag">⚑ {tr("С флажком","Са сцяжком")} ({flagged})</option><option value="hidden">{tr("Удалённые","Выдаленыя")} ({hidden})</option></select>
+       <div className="bank-controls">{(page==="dashboard"?[...labels,"Threads"]:labels).map((l,i)=><button key={i} className={part===i?"primary-button":"secondary-button"} aria-pressed={part===i} onClick={()=>{setPart(i);if(i===5){setFilter("all");setSource("")}}}>{l}</button>)}
+       {part!==5&&<select className="bank-select" value={filter} onChange={e=>setFilter(e.target.value)}>
+       <option value="all">{tr("Все материалы","Усе матэрыялы")}</option><option value="story">{tr("Сюжеты","Сюжэты")}</option><option value="article">{tr("Публикации","Публікацыі")}</option><option value="flag">⚑ {tr("С флажком","Са сцяжком")} ({flagged})</option><option value="hidden">{tr("Удалённые","Выдаленыя")} ({hidden})</option></select>}
        {source&&<button className="secondary-button" onClick={()=>setSource("")}>{source} ×</button>}</div>
-       {(part?[part]:[1,2,3,4]).map(block)}</>}
+       {draft&&part!==5&&(part?[part]:[1,2,3,4]).map(block)}
+       {page==="dashboard"&&(part===5||part===0&&!source&&["all","article"].includes(filter))&&<BankThreads token={token} query={query} reload={reload} only={part===5} open={open}/>}</>}
+      {draft&&<>
       {page==="analytics"&&<section className="panel bank-block"><p>{tr("Без удалённых и отмеченных флажком. Одна публикация может входить в несколько разделов.","Без выдаленых і пазначаных сцяжком. Адна публікацыя можа ўваходзіць у некалькі раздзелаў.")}</p>{[1,2,3,4].map(i=>{
         const n=articles.filter(c=>c.sections.includes(i)).length;
         return <div key={i}><b>{labels[i]} · {n}</b><progress style={{width:"100%"}} max={articles.length||1} value={n}/></div>})}</section>}
@@ -179,4 +180,59 @@ export function BankDrafts({token,room,query}:{token:string;room:ReactNode;query
     </>}
    </div>}</main>
  </div>
+}
+
+type BankPost={code:string;url:string;text:string;published:string|null;banks:string[];
+ likes:number|null;views:number|null;replies:number|null;reposts:number|null;quotes:number|null};
+type ThreadRun={run_id:string;collected:string};
+type ThreadData={runs:ThreadRun[];bundle:(ThreadRun & {items:BankPost[]})|null};
+function BankThreads({token,query,reload,only,open}:{token:string;query:string;reload:number;only:boolean;open:(l:Link)=>void}){
+ const {locale}=useI18n();
+ const tr=(ru:string,be:string)=>locale==="be"?be:ru;
+ const [run,setRun]=useState("");
+ const [data,setData]=useState<ThreadData|null>(null);
+ const [failed,setFailed]=useState(false);
+ const [retry,again]=useState(0);
+ const report=useReportWorkspace();
+ const selected=only?run:"";
+ useEffect(()=>{
+   let current=true;
+   setData(null);setFailed(false);
+   async function load(){
+     const cfg=loadWorkroomConfig();
+     if(new URL(cfg.url).origin!=="https://kcmmnngcjfmyjzzczvko.supabase.co")throw Error();
+     const r=await fetch("https://caskauzffgfjxiwiexhf.supabase.co/functions/v1/bank-threads?run="+encodeURIComponent(selected),{
+       headers:{Authorization:"Bearer "+token,"x-monitor-key":cfg.anonKey},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(25000)});
+     if(!r.ok)throw Error();
+     const result=await r.json();
+     if(!Array.isArray(result.runs)||result.bundle&&!Array.isArray(result.bundle.items))throw Error();
+     if(current)setData(result);
+   }
+   load().catch(()=>{if(current)setFailed(true)});
+   return ()=>{current=false};
+ },[token,reload,selected,retry]);
+ const stamp=(v:string)=>new Date(v).toLocaleString("ru-RU",{timeZone:"Europe/Minsk",dateStyle:"short",timeStyle:"short"});
+ const posts=(data?.bundle?.items||[]).filter(p=>[p.text,p.url,...p.banks].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+ return <section className="panel bank-block">
+   <div className="panel-head"><h3>5. Threads</h3><b>{posts.length}</b></div>
+   {failed?<div role="alert">{tr("Не удалось загрузить Threads","Не ўдалося загрузіць Threads")} <button className="secondary-button" onClick={()=>again(n=>n+1)}>{tr("Повторить","Паўтарыць")}</button></div>:
+    !data?<p>{tr("Загрузка…","Загрузка…")}</p>:!data.bundle?<p>{tr("Банковских выпусков Threads пока нет","Банкаўскіх выпускаў Threads пакуль няма")}</p>:<>
+     {only?<select className="bank-select" aria-label="Threads" value={selected} onChange={e=>setRun(e.target.value)}>
+      <option value="">{tr("Последний сбор","Апошні збор")} · {stamp(data.runs[0].collected)}</option>
+      {data.runs.slice(1).map(r=><option key={r.run_id} value={r.run_id}>{stamp(r.collected)}</option>)}
+     </select>:<small>{tr("Последний сбор","Апошні збор")} · {stamp(data.bundle.collected)}</small>}
+     {!posts.length&&<p>{tr("Нет подходящих постов","Няма адпаведных допісаў")}</p>}
+     {posts.map(p=>{
+       const title=p.banks.join(" · ")||tr("Банки Беларуси","Банкі Беларусі");
+       const prev=report.items.find(x=>x.url===p.url);
+       return <article className="publication-card" key={p.code}>
+         <div className="publication-meta"><button className="bank-link" onClick={()=>open({label:"Threads",url:p.url})}>{p.url.split("/")[3]}</button>
+           {p.published&&stamp(p.published)}</div>
+         <h3>{title}</h3><div className="bank-text">{p.text}</div>
+         <small>{[[tr("Просмотры","Прагляды"),p.views],[tr("Лайки","Лайкі"),p.likes],[tr("Ответы","Адказы"),p.replies],[tr("Репосты","Рэпосты"),p.reposts],[tr("Цитаты","Цытаты"),p.quotes]].filter(pair=>pair[1]!=null).map(pair=>pair.join(" · ")).join("  /  ")}</small>
+         <div className="publication-actions"><button className={prev?"secondary-button":"primary-button"} disabled={!report.ready} onClick={()=>prev?report.remove(prev.documentUid):report.addManualItem({title,source:"Threads",region:"",text:p.text,url:p.url,quality:"partial"})}>{prev?tr("Убрать из обзора","Прыбраць з агляду"):tr("В обзор","У агляд")}</button></div>
+       </article>
+     })}
+    </>}
+ </section>
 }
